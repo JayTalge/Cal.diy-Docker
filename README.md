@@ -109,7 +109,7 @@ Upstream treats a calendar it could not read as "no busy times": the CalDAV serv
 
 With the patch an unreadable calendar fails the whole busy-time check instead:
 
-- `CalendarService.fetchObjectsWithOptionalExpand` throws when a CalDAV request fails (non-2xx on either REPORT, network error). Upstream's `getBusyCalendarTimes` then reports a failure.
+- `CalendarService.fetchObjectsWithOptionalExpand` throws when a CalDAV request fails (non-2xx on either REPORT, network error). tsdav does not throw on a failed REPORT: it returns a data-less pseudo object whose etag is the string `"undefined"`, which is what the patch checks for. Upstream's `getBusyCalendarTimes` then reports a failure.
 - `getBusyTimes` answers with HTTP 503 and the message "Kalender derzeit nicht erreichbar, versuche es später noch einmal." instead of a generic error. Slot loading and booking both fail closed; the booking page shows the message as a banner (German text, hard-coded). `silentlyHandleCalendarFailures` still opts out as before.
 - Optional env `CALENDAR_ALERT_URL`: on such a failure cal.diy sends a GET to this URL with `msg=...` (at most once per 30 s, 5 s timeout, errors ignored). Meant for an Uptime Kuma **push** monitor in **upside-down mode** with a URL ending in `?status=up`: a push turns the monitor DOWN (alert), and a quiet interval turns it UP again. The patch adds the variable to `globalEnv` in `turbo.json`.
 

@@ -85,18 +85,19 @@
          calendar: {
            url: sc.externalId,
          },
-@@ -889,6 +893,10 @@
+@@ -889,6 +893,11 @@
  
        const processedResponse = await Promise.all(
          response.map(async (calendarObject) => {
-+          // A failed expand REPORT (e.g. HTTP 500) also comes back as a pseudo object without etag and data
-+          if (calendarObject.etag === undefined && calendarObject.data === undefined) {
++          // A failed expand REPORT (e.g. HTTP 500) comes back as a pseudo object without data whose etag tsdav
++          // renders as the string "undefined"
++          if (calendarObject.data === undefined && (!calendarObject.etag || calendarObject.etag === "undefined")) {
 +            throw new Error(`CalDAV calendar query failed: ${sc.externalId}`);
 +          }
            const calendarObjectHasEtag = calendarObject.etag !== undefined;
            const calendarObjectDataUndefined = calendarObject.data === undefined;
            if (calendarObjectDataUndefined && calendarObjectHasEtag) {
-@@ -915,6 +923,9 @@
+@@ -915,6 +924,9 @@
        return processedResponse;
      });
      const resolvedPromises = await Promise.allSettled(fetchPromises);
