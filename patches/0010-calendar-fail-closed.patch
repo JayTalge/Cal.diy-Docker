@@ -1,0 +1,118 @@
+--- a/apps/web/modules/bookings/components/Booker.tsx
++++ b/apps/web/modules/bookings/components/Booker.tsx
+@@ -27,6 +27,7 @@
+ import { useCompatSearchParams } from "@calcom/lib/hooks/useCompatSearchParams";
+ import { BookerLayouts } from "@calcom/prisma/zod-utils";
+ import classNames from "@calcom/ui/classNames";
++import { Alert } from "@calcom/ui/components/alert";
+ import { DialogContent } from "@calcom/ui/components/dialog";
+ import { UnpublishedEntity } from "@calcom/ui/components/unpublished-entity";
+ import TurnstileCaptcha from "@calcom/web/modules/auth/components/Turnstile";
+@@ -336,6 +337,11 @@
+     <>
+       {event.data && !isPlatform ? <BookingPageTagManager eventType={event.data} /> : <></>}
+       {(isBookingDryRunProp || isBookingDryRun(searchParams)) && <DryRunMessage isEmbed={isEmbed} />}
++      {schedule?.isError && (
++        <div className="mb-4 w-full max-w-xl px-4">
++          <Alert severity="error" message="Kalender derzeit nicht erreichbar, versuche es später noch einmal." />
++        </div>
++      )}
+       <div
+         className={classNames(
+           // In a popup embed, if someone clicks outside the main(having main class or main tag), it closes the embed
+--- a/packages/features/busyTimes/services/getBusyTimes.ts
++++ b/packages/features/busyTimes/services/getBusyTimes.ts
+@@ -1,4 +1,5 @@
+ import dayjs from "@calcom/dayjs";
++import { HttpError } from "@calcom/lib/http-error";
+ import type { BookingRepository } from "@calcom/features/bookings/repositories/BookingRepository";
+ import { getBusyCalendarTimes } from "@calcom/features/calendars/lib/CalendarManager";
+ import { getDefinedBufferTimes } from "@calcom/features/eventtypes/lib/getDefinedBufferTimes";
+@@ -16,6 +17,23 @@
+ import type { CalendarFetchMode, EventBusyDetails } from "@calcom/types/Calendar";
+ import type { CredentialForCalendarService } from "@calcom/types/Credential";
+ 
++const CALENDAR_UNREACHABLE_MESSAGE = "Kalender derzeit nicht erreichbar, versuche es später noch einmal.";
++
++// Optional alert: GET CALENDAR_ALERT_URL (e.g. an Uptime Kuma push URL in upside-down mode) with msg=..., at most once per 30 s
++let lastCalendarAlert = 0;
++function alertCalendarUnreachable(username?: string | null) {
++  const alertUrl = process.env.CALENDAR_ALERT_URL;
++  if (!alertUrl || Date.now() - lastCalendarAlert < 30_000) return;
++  lastCalendarAlert = Date.now();
++  try {
++    const url = new URL(alertUrl);
++    url.searchParams.set("msg", `Calendar not reachable (user ${username ?? "?"})`);
++    fetch(url, { signal: AbortSignal.timeout(5000) }).catch(() => undefined);
++  } catch {
++    // invalid URL: nothing to alert
++  }
++}
++
+ const BATCH_SIZE_FOR_LIMIT_CHECKS = 50;
+ const MAX_CONCURRENT_LIMIT_CHECK_BATCHES = 5;
+ 
+@@ -211,11 +229,12 @@
+             }
+           );
+         } else {
+-          throw new Error(
+-            `Failed to fetch busy calendar times for selected calendars ${selectedCalendars.map(
+-              (calendar) => calendar.id
+-            )}`
+-          );
++          alertCalendarUnreachable(username);
++          throw new HttpError({
++            statusCode: 503,
++            message: CALENDAR_UNREACHABLE_MESSAGE,
++            data: { selectedCalendarIds: selectedCalendars.map((calendar) => calendar.id) },
++          });
+         }
+       } else {
+         const calendarBusyTimes = calendarBusyTimesQuery.data;
+--- a/packages/lib/CalendarService.ts
++++ b/packages/lib/CalendarService.ts
+@@ -875,7 +875,11 @@
+     const filteredCalendars = selectedCalendars.filter((sc) => sc.externalId);
+     const fetchPromises = filteredCalendars.map(async (sc) => {
+       const response = await fetchCalendarObjects({
+-        urlFilter: (url) => this.isValidFormat(url),
++        urlFilter: (url) => {
++          // tsdav turns a non-2xx answer to the first REPORT into one pseudo object whose href is the calendar URL itself
++          if (url === sc.externalId) throw new Error(`CalDAV calendar not reachable: ${sc.externalId}`);
++          return this.isValidFormat(url);
++        },
+         calendar: {
+           url: sc.externalId,
+         },
+@@ -889,6 +893,10 @@
+ 
+       const processedResponse = await Promise.all(
+         response.map(async (calendarObject) => {
++          // A failed expand REPORT (e.g. HTTP 500) also comes back as a pseudo object without etag and data
++          if (calendarObject.etag === undefined && calendarObject.data === undefined) {
++            throw new Error(`CalDAV calendar query failed: ${sc.externalId}`);
++          }
+           const calendarObjectHasEtag = calendarObject.etag !== undefined;
+           const calendarObjectDataUndefined = calendarObject.data === undefined;
+           if (calendarObjectDataUndefined && calendarObjectHasEtag) {
+@@ -915,6 +923,9 @@
+       return processedResponse;
+     });
+     const resolvedPromises = await Promise.allSettled(fetchPromises);
++    // Fail closed: a calendar that could not be read must not look free (getBusyCalendarTimes turns this into an error)
++    const failed = resolvedPromises.find((promise) => promise.status === "rejected");
++    if (failed) throw (failed as PromiseRejectedResult).reason;
+     const fulfilledPromises = resolvedPromises.filter(
+       (promise): promise is PromiseFulfilledResult<(DAVObject | undefined)[]> =>
+         promise.status === "fulfilled"
+--- a/turbo.json
++++ b/turbo.json
+@@ -48,6 +48,7 @@
+     "DATABASE_DIRECT_URL",
+     "DATABASE_URL",
+     "DEBUG",
++    "CALENDAR_ALERT_URL",
+     "DEFAULT_PHONE_COUNTRY",
+     "DUB_API_KEY",
+     "NEXT_PUBLIC_DUB_PROGRAM_ID",

@@ -103,6 +103,18 @@ The patch iterates from the event's own DTSTART and skips occurrences before the
 
 Phone fields (booking form, SMS/phone locations) preselect the country from the Vercel geo header `x-vercel-ip-country`. Self-hosted that header is missing and the fields always start with `+1`. Optional env `DEFAULT_PHONE_COUNTRY` (ISO 3166 code, e.g. `DE`) is used when the header is absent. A full international number typed by the visitor still selects its own country. Unset = upstream behaviour. The patch adds the variable to `globalEnv` in `turbo.json`.
 
+### 0010-calendar-fail-closed
+
+Upstream treats a calendar it could not read as "no busy times": the CalDAV service drops failed fetches (`Promise.allSettled`) and tsdav turns an HTTP 500 into an empty pseudo object, so every slot looks free and double bookings go through silently (seen with a Baikal calendar whose expand REPORT answered 500).
+
+With the patch an unreadable calendar fails the whole busy-time check instead:
+
+- `CalendarService.fetchObjectsWithOptionalExpand` throws when a CalDAV request fails (non-2xx on either REPORT, network error). Upstream's `getBusyCalendarTimes` then reports a failure.
+- `getBusyTimes` answers with HTTP 503 and the message "Kalender derzeit nicht erreichbar, versuche es später noch einmal." instead of a generic error. Slot loading and booking both fail closed; the booking page shows the message as a banner (German text, hard-coded). `silentlyHandleCalendarFailures` still opts out as before.
+- Optional env `CALENDAR_ALERT_URL`: on such a failure cal.diy sends a GET to this URL with `msg=...` (at most once per 30 s, 5 s timeout, errors ignored). Meant for an Uptime Kuma **push** monitor in **upside-down mode** with a URL ending in `?status=up`: a push turns the monitor DOWN (alert), and a quiet interval turns it UP again. The patch adds the variable to `globalEnv` in `turbo.json`.
+
+Applies to every calendar of a user: if one connected calendar is down, no slots are offered until it answers again.
+
 ## Runtime notes
 
 - The public URL is not baked in: `scripts/start.sh` replaces the build URL with `NEXT_PUBLIC_WEBAPP_URL` on every start.
