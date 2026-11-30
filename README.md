@@ -115,6 +115,12 @@ With the patch an unreadable calendar fails the whole busy-time check instead:
 
 Applies to every calendar of a user: if one connected calendar is down, no slots are offered until it answers again.
 
+### 0011-caldav-update-recreates-missing
+
+CalDAV `updateEvent` looks the event up by UID and updates what it finds. When nothing is found it does nothing: no error, no new entry, and the booking reference stays empty. That happens when a booking is cancelled (the calendar entry is deleted) and the visitor then books again through the reschedule link in the cancellation mail, so the new booking never shows up in the calendar.
+
+With the patch `updateEvent` creates the event (via `createEvent`, same calendar selection as a normal booking) when the UID no longer exists. Side effect: an entry the owner deleted by hand in the calendar comes back the next time its booking is updated.
+
 ## Runtime notes
 
 - The public URL is not baked in: `scripts/start.sh` replaces the build URL with `NEXT_PUBLIC_WEBAPP_URL` on every start.
