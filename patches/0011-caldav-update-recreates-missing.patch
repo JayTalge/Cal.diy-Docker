@@ -1,14 +1,15 @@
 --- a/packages/lib/CalendarService.ts
 +++ b/packages/lib/CalendarService.ts
-@@ -543,6 +543,12 @@
+@@ -543,6 +543,13 @@
  
        let calendarEvent: CalendarEventType;
        const eventsToUpdate = events.filter((e) => e.uid === uid);
 +      if (eventsToUpdate.length === 0) {
-+        // The event no longer exists, e.g. the booking was cancelled before the visitor used the reschedule link.
-+        // Upstream then updates nothing and the new booking has no calendar entry (and an empty booking reference).
++        // The event no longer exists (deleted in the calendar, or the booking was cancelled first). Upstream then
++        // updates nothing and the new booking has no calendar entry and an empty booking reference.
++        // Keep the old UID: the reference of a reschedule still points at it, so a later cancel finds the entry.
 +        this.log.warn(`CalDAV event ${uid} not found for update, creating it instead`);
-+        return this.createEvent({ ...event, calendarDescription: getRichDescription(event) }, this.credential.id);
++        return this.createEvent({ ...event, uid, calendarDescription: getRichDescription(event) }, this.credential.id);
 +      }
        return Promise.all(
          eventsToUpdate.map((eventItem) => {

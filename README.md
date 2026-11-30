@@ -117,9 +117,9 @@ Applies to every calendar of a user: if one connected calendar is down, no slots
 
 ### 0011-caldav-update-recreates-missing
 
-CalDAV `updateEvent` looks the event up by UID and updates what it finds. When nothing is found it does nothing: no error, no new entry, and the booking reference stays empty. That happens when a booking is cancelled (the calendar entry is deleted) and the visitor then books again through the reschedule link in the cancellation mail, so the new booking never shows up in the calendar.
+CalDAV `updateEvent` looks the event up by UID and updates what it finds. When nothing is found it does nothing: no error, no new entry, and the booking reference stays empty. That happens when the calendar entry is gone while the booking is still active (deleted by hand in the calendar) or, in older upstream versions, when a booking was cancelled and the visitor then rebooked through the reschedule link in the cancellation mail. Newer upstream refuses to reschedule a cancelled booking (`cancelled_bookings_cannot_be_rescheduled`), so only the first case is left.
 
-With the patch `updateEvent` creates the event (via `createEvent`, same calendar selection as a normal booking) when the UID no longer exists. Side effect: an entry the owner deleted by hand in the calendar comes back the next time its booking is updated.
+With the patch `updateEvent` creates the event (via `createEvent`, same calendar selection as a normal booking) when the UID no longer exists. It keeps the old UID because the booking reference of a reschedule still points at it, so a later cancel deletes the entry again. Side effect: an entry the owner deleted by hand in the calendar comes back the next time its booking is updated.
 
 ## Runtime notes
 
