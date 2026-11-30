@@ -1,0 +1,37 @@
+diff --git a/packages/trpc/server/routers/viewer/bookings/confirm.handler.ts b/packages/trpc/server/routers/viewer/bookings/confirm.handler.ts
+index 32ffc1b..5edb938 100644
+--- a/packages/trpc/server/routers/viewer/bookings/confirm.handler.ts
++++ b/packages/trpc/server/routers/viewer/bookings/confirm.handler.ts
+@@ -48,7 +48,7 @@ type ConfirmOptions = {
+ /**
+  * TODO: Convert it to a service as this fn is the single point of entry across trpc, magic-links, and API v2
+  */
+-export const confirmHandler = async ({ ctx, input }: ConfirmOptions) => {
++const confirmBookingOnce = async ({ ctx, input }: ConfirmOptions) => {
+   const log = logger.getSubLogger({ prefix: ["confirmHandler"] });
+   const {
+     bookingId,
+@@ -485,3 +485,23 @@ export const confirmHandler = async ({ ctx, input }: ConfirmOptions) => {
+ 
+   return { message, status };
+ };
++
++// Mail links (GET /api/link) are opened more than once (link scanners, double clicks). The ACCEPTED check
++// above only becomes true after the video/calendar creation, so parallel runs each created their own meeting
++// links, calendar entries, mails and webhooks. Allow one confirmation per booking at a time.
++// shortcut: in-process lock, fine for the single calcom container; use a DB claim if it ever scales out.
++const confirmInFlight: Set<number> = ((globalThis as { __calConfirmInFlight?: Set<number> }).__calConfirmInFlight ??=
++  new Set<number>());
++
++export const confirmHandler = async (options: ConfirmOptions) => {
++  const { bookingId } = options.input;
++  if (confirmInFlight.has(bookingId)) {
++    throw new TRPCError({ code: "BAD_REQUEST", message: "Booking confirmation already in progress" });
++  }
++  confirmInFlight.add(bookingId);
++  try {
++    return await confirmBookingOnce(options);
++  } finally {
++    confirmInFlight.delete(bookingId);
++  }
++};
