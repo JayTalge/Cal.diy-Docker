@@ -1,0 +1,17 @@
+diff --git a/packages/lib/CalendarService.ts b/packages/lib/CalendarService.ts
+index cd62209..2e2dd2a 100644
+--- a/packages/lib/CalendarService.ts
++++ b/packages/lib/CalendarService.ts
+@@ -686,8 +686,10 @@ export default abstract class BaseCalendarService implements Calendar {
+       }
+       const vevents = vcalendar.getAllSubcomponents("vevent");
+       vevents.forEach((vevent) => {
+-        // if event status is free or transparent, return
+-        if (vevent?.getFirstPropertyValue("transp") === "TRANSPARENT") return;
++        // if event status is free or transparent, return - except all-day events (vacation, holidays,
++        // birthdays), which clients often create as free but should block the whole day
++        const isAllDay = vevent?.getFirstPropertyValue<ICAL.Time | null>("dtstart")?.isDate === true;
++        if (vevent?.getFirstPropertyValue("transp") === "TRANSPARENT" && !isAllDay) return;
+ 
+         const event = new ICAL.Event(vevent);
+         const dtstartProperty = vevent.getFirstProperty("dtstart");

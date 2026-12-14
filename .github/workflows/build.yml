@@ -26,13 +26,24 @@ concurrency:
 
 env:
   UPSTREAM: calcom/cal.diy
-  IMAGE: ghcr.io/jaytalge/cal.diy
   API_IMAGE: ghcr.io/jaytalge/cal.diy-api
 
 jobs:
   build:
+    # base = public image; designraketen = base + patches/designraketen/*.patch (customer-specific behaviour)
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: base
+            image: ghcr.io/jaytalge/cal.diy
+          - variant: designraketen
+            image: ghcr.io/jaytalge/cal.diy-designraketen
+            extra_patches: patches/designraketen
     runs-on: ubuntu-latest
     timeout-minutes: 150
+    env:
+      IMAGE: ${{ matrix.image }}
     outputs:
       sha: ${{ steps.ref.outputs.sha }}
       tag: ${{ steps.ref.outputs.tag }}
@@ -92,11 +103,12 @@ jobs:
         if: steps.check.outputs.skip == 'false'
         env:
           SHA: ${{ steps.ref.outputs.sha }}
+          EXTRA: ${{ matrix.extra_patches }}
         run: |
           git init -q upstream
           git -C upstream fetch -q --depth 1 "https://github.com/$UPSTREAM.git" "$SHA"
           git -C upstream checkout -q FETCH_HEAD
-          for p in patches/*.patch; do
+          for p in patches/*.patch ${EXTRA:+$EXTRA/*.patch}; do
             [ -e "$p" ] || continue
             echo "Applying $p"
             git -C upstream apply --verbose "../$p"
@@ -125,7 +137,7 @@ jobs:
             --label org.opencontainers.image.source=https://github.com/${{ github.repository }} \
             --label org.opencontainers.image.version=${{ steps.ref.outputs.tag }} \
             --label org.opencontainers.image.revision=${{ steps.ref.outputs.sha }}@${{ env.UPSTREAM }} \
-            --label org.opencontainers.image.description="cal.diy built from upstream main" \
+            --label org.opencontainers.image.description="cal.diy (${{ matrix.variant }}) built from upstream main" \
             -t caldiy:smoke
 
       - name: Smoke test
